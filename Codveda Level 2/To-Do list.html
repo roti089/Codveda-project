@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CodeForm • TickList</title>
+<style>
+  *{ box-sizing:border-box; }
+  body{
+    margin:0;
+    font-family:"Poppins", system-ui, Arial, sans-serif;
+    background: linear-gradient(100deg, #f0f0f0 60%, #ffffff 40%);
+    min-height:100vh;
+    padding:28px;
+    color:#333;
+  }
+  .wrap{ max-width:820px; margin:0 auto; }
+  .card{
+    background:#fff;
+    border-radius:18px;
+    padding:20px;
+    box-shadow:0 10px 24px rgba(0,0,0,0.08);
+  }
+  h1{ margin:0 0 6px 0; color:#3a3a3a; }
+  .sub{ margin:0 0 18px 0; color:#666; line-height:1.5; }
+
+  .bar{
+    display:flex;
+    gap:10px;
+    margin:12px 0 14px 0;
+    flex-wrap:wrap;
+  }
+  .bar input{
+    flex:1;
+    min-width:220px;
+    padding:12px 14px;
+    border:1px solid #d8d8d8;
+    border-radius:12px;
+    font-size:15px;
+    outline:none;
+  }
+  .bar button{
+    padding:12px 16px;
+    border:none;
+    border-radius:12px;
+    cursor:pointer;
+    background:#2C1B18;
+    color:#fff;
+    font-weight:600;
+  }
+  .bar button:hover{ background:#444; }
+
+  .topline{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    gap:12px;
+    flex-wrap:wrap;
+    margin-bottom:10px;
+  }
+  .counts{
+    color:#666;
+    font-size:14px;
+  }
+  .filters{
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+  }
+  .pill{
+    border:1px solid #e8e8e8;
+    background:#fff;
+    padding:10px 12px;
+    border-radius:999px;
+    cursor:pointer;
+    color:#666;
+    font-weight:600;
+    font-size:13px;
+  }
+  .pill.on{
+    border-color:#cfcfcf;
+    color:#333;
+  }
+
+  ul{
+    list-style:none;
+    padding:0;
+    margin:0;
+    border-top:1px solid #eee;
+  }
+  li{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:12px;
+    padding:12px 6px;
+    border-bottom:1px solid #eee;
+  }
+  .left{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    min-width:0;
+  }
+  .txt{
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    max-width:520px;
+    font-weight:600;
+  }
+  .done .txt{
+    text-decoration:line-through;
+    color:#8a8a8a;
+  }
+  .xbtn{
+    border:1px solid #eee;
+    background:#fff;
+    padding:8px 12px;
+    border-radius:12px;
+    cursor:pointer;
+    color:#9b3a3a;
+    font-weight:600;
+  }
+  .xbtn:hover{
+    border-color:#f0caca;
+    background:#fff7f7;
+  }
+  .empty{
+    padding:18px 6px;
+    color:#777;
+    text-align:center;
+  }
+
+  @media (max-width:520px){
+    .txt{ max-width:240px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>CodeForm • TickList</h1>
+    <p class="sub">Add tasks, tick them done, filter Active/Completed. It saves automatically.</p>
+
+    <div class="bar">
+      <input id="noteBox" type="text" placeholder="Type a task (min 2 chars)" minlength="2" />
+      <button id="tapAdd" type="button">Add</button>
+    </div>
+
+    <div class="topline">
+      <div class="counts" id="dash">Total: 0 • Done: 0 • Left: 0</div>
+      <div class="filters">
+        <button class="pill on" data-view="all" type="button">All</button>
+        <button class="pill" data-view="live" type="button">Active</button>
+        <button class="pill" data-view="done" type="button">Completed</button>
+      </div>
+    </div>
+
+    <ul id="listPad"></ul>
+    <div id="empty" class="empty" style="display:none;"> Add a task above.</div>
+  </div>
+</div>
+
+<script>
+  const stashKey = "codeform_ticklist_v2";
+
+  const noteBox = document.getElementById("noteBox");
+  const tapAdd  = document.getElementById("tapAdd");
+  const listPad = document.getElementById("listPad");
+  const empty   = document.getElementById("empty");
+  const dash    = document.getElementById("dash");
+  const pills   = document.querySelectorAll(".pill");
+
+  let pile = loadPile();
+  let view = "all";
+
+  paint();
+
+  tapAdd.addEventListener("click", addNote);
+  noteBox.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") addNote();
+  });
+
+  pills.forEach(p => {
+    p.addEventListener("click", () => {
+      view = p.dataset.view;
+      pills.forEach(x => x.classList.toggle("on", x === p));
+      paint();
+    });
+  });
+
+  listPad.addEventListener("click", (e) => {
+    const row = e.target.closest("li");
+    if (!row) return;
+
+    const id = row.dataset.id;
+
+    if (e.target.matches('input[type="checkbox"]')) {
+      flip(id, e.target.checked);
+      return;
+    }
+
+    if (e.target.matches("button.xbtn")) {
+      cut(id);
+      return;
+    }
+  });
+
+  function addNote(){
+    const text = noteBox.value.trim();
+    if (text.length < 2) {
+      noteBox.reportValidity();
+      return;
+    }
+
+    pile.unshift({
+      id: String(Date.now()) + Math.random().toString(16).slice(2),
+      text,
+      done: false
+    });
+
+    savePile();
+    noteBox.value = "";
+    noteBox.focus();
+    paint();
+  }
+
+  function flip(id, state){
+    pile = pile.map(n => n.id === id ? { ...n, done: state } : n);
+    savePile();
+    paint();
+  }
+
+  function cut(id){
+    pile = pile.filter(n => n.id !== id);
+    savePile();
+    paint();
+  }
+
+  function peek(){
+    if (view === "live") return pile.filter(n => !n.done);
+    if (view === "done") return pile.filter(n => n.done);
+    return pile;
+  }
+
+  function paint(){
+    const show = peek();
+    listPad.innerHTML = "";
+
+    const total = pile.length;
+    const done = pile.filter(n => n.done).length;
+    const left = total - done;
+    dash.textContent = `Total: ${total} • Done: ${done} • Left: ${left}`;
+
+    empty.style.display = show.length ? "none" : "block";
+
+    for (const n of show){
+      const li = document.createElement("li");
+      li.dataset.id = n.id;
+      li.className = n.done ? "done" : "";
+
+      li.innerHTML = `
+        <div class="left">
+          <input type="checkbox" ${n.done ? "checked" : ""} aria-label="Mark complete" />
+          <div class="txt" title="${safe(n.text)}">${safe(n.text)}</div>
+        </div>
+        <button class="xbtn" type="button">Delete</button>
+      `;
+      listPad.appendChild(li);
+    }
+  }
+
+  function savePile(){
+    localStorage.setItem(stashKey, JSON.stringify(pile));
+  }
+
+  function loadPile(){
+    try{
+      const raw = localStorage.getItem(stashKey);
+      return raw ? JSON.parse(raw) : [];
+    }catch{
+      return [];
+    }
+  }
+
+  function safe(s){
+    return s.replace(/[&<>"']/g, ch => ({
+      "&":"&amp;",
+      "<":"&lt;",
+      ">":"&gt;",
+      '"':"&quot;",
+      "'":"&#039;"
+    }[ch]));
+  }
+</script>
+</body>
+</html>
